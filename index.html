@@ -1,0 +1,479 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>圖片分割對比工具 (Bento 風格版)</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;900&display=swap" rel="stylesheet">
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/cropperjs/1.5.13/cropper.min.css" rel="stylesheet">
+    <!-- 引入 gif.js 函式庫 -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/gif.js/0.2.0/gif.js"></script>
+    <!-- 引入 Cropper.js 函式庫 -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/cropperjs/1.5.13/cropper.min.js"></script>
+    <style>
+        :root {
+            --tesla-yellow: #FDE047;
+            --bg-dark: #0A0A0A;
+            --bg-light: #1A1A1A;
+            --border-color: #2A2A2A;
+        }
+        html { scroll-behavior: smooth; }
+        body {
+            font-family: 'Inter', 'Noto Sans TC', sans-serif;
+            background-color: var(--bg-dark);
+            color: #EAEAEA;
+        }
+        .bento-item {
+            background-color: var(--bg-light);
+            border: 1px solid var(--border-color);
+            border-radius: 24px;
+            padding: 2rem;
+            transition: transform 0.3s ease, box-shadow 0.3s ease;
+            position: relative;
+            overflow: hidden;
+        }
+        .reveal {
+            opacity: 0;
+            transform: translateY(30px);
+            transition: opacity 0.8s cubic-bezier(0.25, 0.46, 0.45, 0.94), transform 0.8s cubic-bezier(0.25, 0.46, 0.45, 0.94);
+        }
+        .reveal.is-visible { opacity: 1; transform: translateY(0); }
+        .tech-glow {
+            position: absolute;
+            pointer-events: none;
+            z-index: 0;
+            width: 400px;
+            height: 400px;
+            background: radial-gradient(circle, rgba(253, 224, 71, 0.15) 0%, rgba(253, 224, 71, 0) 60%);
+            transform: translate(-50%, -50%);
+        }
+        .title-cn {
+            font-size: clamp(2.5rem, 6vw, 5rem);
+            font-weight: 900;
+            letter-spacing: -0.02em;
+            line-height: 1.1;
+        }
+        .subtitle-en {
+            font-size: clamp(0.875rem, 2vw, 1rem);
+            font-weight: 500;
+            color: #888;
+            text-transform: uppercase;
+            letter-spacing: 0.1em;
+        }
+        .custom-file-upload, .action-button {
+            border: 1px solid var(--border-color);
+            display: inline-block;
+            padding: 10px 20px;
+            cursor: pointer;
+            border-radius: 9999px;
+            background-color: var(--bg-dark);
+            transition: all 0.3s ease;
+            text-align: center;
+        }
+        .custom-file-upload:hover, .action-button:hover:not(:disabled) {
+            background-color: var(--tesla-yellow);
+            color: var(--bg-dark);
+            border-color: var(--tesla-yellow);
+        }
+        .action-button:disabled {
+            opacity: 0.5;
+            cursor: not-allowed;
+        }
+        input[type="file"] { display: none; }
+        .comparison-container {
+            position: relative;
+            width: 100%;
+            height: 100%;
+            min-height: 400px;
+            overflow: hidden;
+            border-radius: 16px;
+            cursor: ew-resize;
+            background-color: #000;
+            user-select: none;
+            -webkit-user-select: none;
+        }
+        .image-wrapper { position: absolute; top: 0; left: 0; width: 100%; height: 100%; overflow: hidden; }
+        .comparison-image { position: absolute; top: 0; left: 0; width: 100%; height: 100%; object-fit: cover; object-position: left center; pointer-events: none; }
+        #image-left-wrapper { width: 50%; z-index: 2; }
+        #image-right-wrapper { z-index: 1; }
+        #slider { position: absolute; top: 0; left: 50%; width: 3px; height: 100%; background-color: rgba(255, 255, 255, 0.8); transform: translateX(-50%); pointer-events: none; z-index: 3; box-shadow: 0 0 10px rgba(253, 224, 71, 0.5); }
+        #slider-handle { position: absolute; top: 50%; left: 50%; width: 44px; height: 44px; border: 2px solid rgba(255, 255, 255, 0.8); border-radius: 50%; background-color: var(--tesla-yellow); transform: translate(-50%, -50%); display: flex; align-items: center; justify-content: space-around; box-shadow: 0 0 15px rgba(253, 224, 71, 0.7); }
+        #slider-handle::before, #slider-handle::after { content: ''; width: 0; height: 0; border-style: solid; }
+        #slider-handle::before { border-width: 6px 8px 6px 0; border-color: transparent black transparent transparent; }
+        #slider-handle::after { border-width: 6px 0 6px 8px; border-color: transparent transparent transparent black; }
+        #crop-modal { background-color: rgba(0, 0, 0, 0.85); backdrop-filter: blur(10px); }
+        #crop-image-container { max-width: 90vw; max-height: 70vh; }
+        .cropper-crop-box { overflow: hidden; }
+    </style>
+</head>
+<body class="p-4 md:p-8">
+
+    <main class="w-full max-w-7xl mx-auto space-y-8">
+        <section class="text-center py-20 md:py-32 reveal">
+            <p class="subtitle-en mb-4">PRECISION IMAGE ANALYSIS</p>
+            <h1 class="title-cn mb-6">像素級對比</h1>
+            <p class="max-w-2xl mx-auto text-lg text-gray-400">
+                上傳、裁切、拖曳。前所未有的直觀方式，洞察圖像的每一處細微差別。
+            </p>
+        </section>
+
+        <div class="grid grid-cols-1 lg:grid-cols-3 gap-8">
+            <div class="bento-item flex flex-col justify-center items-center text-center reveal" style="transition-delay: 0.1s;">
+                <div class="tech-glow" style="top: 0; left: 0;"></div>
+                <svg class="w-12 h-12 mb-4 text-yellow-400" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M7 16a4 4 0 01-4-4V7a4 4 0 014-4h10a4 4 0 014 4v5a4 4 0 01-4 4H7z"></path><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M15 9l-3 3m0 0l-3-3m3 3V3"></path></svg>
+                <h3 class="text-2xl font-bold mb-2">上傳基準</h3>
+                <p class="subtitle-en mb-4">STEP 01: UPLOAD BASE</p>
+                <label for="upload-left" class="custom-file-upload">選擇檔案</label>
+                <input id="upload-left" type="file" accept="image/*">
+            </div>
+
+            <div class="bento-item flex flex-col justify-center items-center text-center reveal" style="transition-delay: 0.2s;">
+                <div class="tech-glow" style="top: 50%; left: 100%;"></div>
+                <svg class="w-12 h-12 mb-4 text-yellow-400" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M6 18L18 6M6 6l12 12"></path><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M9.5 21a9.5 9.5 0 100-19 9.5 9.5 0 000 19z"></path></svg>
+                <h3 class="text-2xl font-bold mb-2">智能裁切</h3>
+                <p class="subtitle-en mb-4">STEP 02: ALIGN & CROP</p>
+                <label for="upload-right" id="upload-right-label" class="custom-file-upload opacity-50 cursor-not-allowed">選擇檔案</label>
+                <input id="upload-right" type="file" accept="image/*" disabled>
+            </div>
+
+            <div class="bento-item flex flex-col justify-center items-center text-center reveal" style="transition-delay: 0.3s;">
+                 <div class="tech-glow" style="top: 100%; left: 0;"></div>
+                <svg class="w-12 h-12 mb-4 text-yellow-400" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M10 21h4a2 2 0 002-2V7a2 2 0 00-2-2h-4a2 2 0 00-2 2v12a2 2 0 002 2z"></path><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M7 21a4 4 0 01-4-4V7a4 4 0 014-4h10a4 4 0 014 4v10a4 4 0 01-4 4h-3"></path></svg>
+                <h3 class="text-2xl font-bold mb-2">生成分享</h3>
+                <p class="subtitle-en mb-4">STEP 03: GENERATE & SHARE</p>
+                <button id="download-gif-btn" class="action-button hidden">生成 GIF</button>
+            </div>
+            
+            <div class="bento-item lg:col-span-3 lg:row-span-2 p-4 md:p-6 reveal" style="transition-delay: 0.4s;">
+                <div class="tech-glow" style="top: 20%; left: 30%;"></div>
+                <div id="container" class="comparison-container">
+                    <p id="placeholder-text" class="text-gray-400 text-2xl font-semibold absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 text-center z-10">請上傳基準圖片</p>
+                    <div id="image-right-wrapper" class="image-wrapper"><img id="image-right" class="comparison-image" alt="右側圖片"></div>
+                    <div id="image-left-wrapper" class="image-wrapper"><img id="image-left" class="comparison-image" alt="左側圖片"></div>
+                    <div id="slider" class="hidden"><div id="slider-handle"></div></div>
+                    <!-- ** 新增：螢幕浮水印 ** -->
+                    <div id="watermark" class="absolute bottom-4 right-4 text-lg font-bold text-yellow-400 opacity-80 pointer-events-none z-20 hidden" style="text-shadow: 1px 1px 2px rgba(0,0,0,0.7);">【LFC積木化效果展示】</div>
+                </div>
+            </div>
+        </div>
+    </main>
+
+    <div id="crop-modal" class="fixed inset-0 z-50 flex-col items-center justify-center hidden">
+        <div class="bg-black border border-zinc-800 p-6 rounded-2xl shadow-2xl shadow-yellow-400/10">
+            <h3 class="text-xl font-bold mb-4 text-center text-yellow-400">裁切圖片以對齊基準</h3>
+            <div id="crop-image-container" class="rounded-lg overflow-hidden"><img id="crop-image" src=""></div>
+            <div class="flex justify-center gap-4 mt-6">
+                <button id="cancel-crop-btn" class="px-6 py-2 bg-zinc-800 text-white rounded-full hover:bg-zinc-700">取消</button>
+                <button id="confirm-crop-btn" class="px-6 py-2 bg-yellow-400 text-black font-bold rounded-full hover:bg-yellow-300">確認裁切</button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // --- DOM Elements ---
+        const container = document.getElementById('container');
+        const imageLeftWrapper = document.getElementById('image-left-wrapper');
+        const imageLeft = document.getElementById('image-left');
+        const imageRight = document.getElementById('image-right');
+        const slider = document.getElementById('slider');
+        const uploadLeft = document.getElementById('upload-left');
+        const uploadRight = document.getElementById('upload-right');
+        const placeholderText = document.getElementById('placeholder-text');
+        const cropModal = document.getElementById('crop-modal');
+        const cropImage = document.getElementById('crop-image');
+        const confirmCropBtn = document.getElementById('confirm-crop-btn');
+        const cancelCropBtn = document.getElementById('cancel-crop-btn');
+        const uploadRightLabel = document.getElementById('upload-right-label');
+        const downloadGifBtn = document.getElementById('download-gif-btn');
+        const watermark = document.getElementById('watermark');
+
+        // --- State Variables ---
+        let isDragging = false;
+        let imagesLoaded = { left: false, right: false };
+        let cropper;
+        let baseImageSrc = null;
+        let autoSlideAnimationId = null;
+        let autoSlideState = 'toRight'; 
+
+        // --- Auto-Slide Animation Logic ---
+        function autoSlideLoop() {
+            if (!autoSlideAnimationId) return;
+            let currentPos = parseFloat(slider.style.left || "0");
+            switch (autoSlideState) {
+                case 'toRight':
+                    currentPos += 0.25;
+                    if (currentPos >= 100) { currentPos = 100; autoSlideState = 'pauseRight'; setTimeout(() => { autoSlideState = 'toLeft'; }, 1200); }
+                    break;
+                case 'toLeft':
+                    currentPos -= 0.25;
+                    if (currentPos <= 0) { currentPos = 0; autoSlideState = 'pauseLeft'; setTimeout(() => { autoSlideState = 'toRight'; }, 1200); }
+                    break;
+            }
+            slider.style.left = `${currentPos}%`;
+            imageLeftWrapper.style.width = `${currentPos}%`;
+            autoSlideAnimationId = requestAnimationFrame(autoSlideLoop);
+        }
+        function startAutoSlide() {
+            if (autoSlideAnimationId) return;
+            slider.classList.remove('hidden');
+            slider.style.left = '0%';
+            imageLeftWrapper.style.width = '0%';
+            autoSlideState = 'toRight';
+            autoSlideAnimationId = requestAnimationFrame(autoSlideLoop);
+        }
+        function stopAutoSlide() {
+            if (autoSlideAnimationId) { cancelAnimationFrame(autoSlideAnimationId); autoSlideAnimationId = null; }
+        }
+
+        // --- Core Tool Logic ---
+        function setContainerAspectRatio(img) {
+            const aspectRatio = img.naturalWidth / img.naturalHeight;
+            container.style.aspectRatio = aspectRatio;
+        }
+
+        uploadLeft.addEventListener('change', (e) => {
+            const file = e.target.files[0];
+            if (!file) return;
+            const reader = new FileReader();
+            reader.onload = (event) => {
+                baseImageSrc = event.target.result;
+                imageLeft.src = baseImageSrc;
+                imagesLoaded.left = true;
+                placeholderText.textContent = '請上傳待裁切圖片...';
+                const img = new Image();
+                img.onload = () => {
+                    setContainerAspectRatio(img);
+                    uploadRight.disabled = false;
+                    uploadRightLabel.classList.remove('opacity-50', 'cursor-not-allowed');
+                };
+                img.src = event.target.result;
+            };
+            reader.readAsDataURL(file);
+        });
+
+        uploadRight.addEventListener('change', (e) => {
+            const file = e.target.files[0];
+            if (!file) return;
+            const reader = new FileReader();
+            reader.onload = (event) => {
+                cropImage.src = event.target.result;
+                cropModal.style.display = 'flex';
+                if (cropper) cropper.destroy();
+                const img = new Image();
+                img.onload = () => {
+                     const referenceAspectRatio = imageLeft.naturalWidth / imageLeft.naturalHeight;
+                     cropper = new Cropper(cropImage, {
+                        aspectRatio: referenceAspectRatio, viewMode: 1, background: false, autoCropArea: 0.95,
+                        ready: function () {
+                            if (baseImageSrc) {
+                                const cropBox = this.cropper.container.querySelector('.cropper-crop-box');
+                                if (cropBox) {
+                                    const overlay = document.createElement('img');
+                                    overlay.src = baseImageSrc;
+                                    Object.assign(overlay.style, { position: 'absolute', top: '0', left: '0', width: '100%', height: '100%', opacity: '0.5', pointerEvents: 'none' });
+                                    cropBox.appendChild(overlay);
+                                }
+                            }
+                        },
+                    });
+                }
+                img.src = event.target.result;
+            };
+            reader.readAsDataURL(file);
+        });
+
+        function showComparison() {
+             if (imagesLoaded.left && imagesLoaded.right) {
+                placeholderText.classList.add('hidden');
+                slider.classList.remove('hidden');
+                downloadGifBtn.classList.remove('hidden');
+                watermark.classList.remove('hidden'); // 顯示浮水印
+                startAutoSlide();
+            }
+        }
+
+        confirmCropBtn.addEventListener('click', () => {
+            if (!cropper) return;
+            const croppedCanvas = cropper.getCroppedCanvas({ fillColor: '#000' });
+            imageRight.src = croppedCanvas.toDataURL('image/jpeg');
+            imagesLoaded.right = true;
+            cropper.destroy();
+            cropModal.style.display = 'none';
+            showComparison();
+        });
+
+        cancelCropBtn.addEventListener('click', () => {
+            if (cropper) cropper.destroy();
+            cropModal.style.display = 'none';
+            uploadRight.value = ''; // 清除已選擇的檔案
+        });
+
+        // --- Slider Interaction ---
+        container.addEventListener('mousedown', (e) => {
+            if (!imagesLoaded.left || !imagesLoaded.right) return;
+            isDragging = true;
+            stopAutoSlide();
+            updateSlider(e.clientX);
+        });
+
+        document.addEventListener('mousemove', (e) => {
+            if (!isDragging) return;
+            updateSlider(e.clientX);
+        });
+
+        document.addEventListener('mouseup', () => {
+            if (isDragging) {
+                isDragging = false;
+                startAutoSlide();
+            }
+        });
+
+        container.addEventListener('touchstart', (e) => {
+            if (!imagesLoaded.left || !imagesLoaded.right) return;
+            isDragging = true;
+            stopAutoSlide();
+            updateSlider(e.touches[0].clientX);
+        });
+
+        document.addEventListener('touchmove', (e) => {
+            if (!isDragging) return;
+            updateSlider(e.touches[0].clientX);
+        });
+
+        document.addEventListener('touchend', () => {
+            if (isDragging) {
+                isDragging = false;
+                startAutoSlide();
+            }
+        });
+
+        function updateSlider(x) {
+            const rect = container.getBoundingClientRect();
+            let position = ((x - rect.left) / rect.width) * 100;
+            position = Math.max(0, Math.min(position, 100));
+            slider.style.left = `${position}%`;
+            imageLeftWrapper.style.width = `${position}%`;
+        }
+
+        // --- GIF Generation ---
+        downloadGifBtn.addEventListener('click', () => {
+            if (!imagesLoaded.left || !imagesLoaded.right) {
+                alert('請先上傳兩張圖片！');
+                return;
+            }
+
+            downloadGifBtn.textContent = '生成中...';
+            downloadGifBtn.disabled = true;
+            stopAutoSlide(); // 停止自動滑動
+
+            const gif = new GIF({
+                workers: 2,
+                quality: 10,
+                width: container.offsetWidth,
+                height: container.offsetHeight,
+                workerScript: 'https://cdnjs.cloudflare.com/ajax/libs/gif.js/0.2.0/gif.worker.js'
+            });
+
+            const canvas = document.createElement('canvas');
+            canvas.width = container.offsetWidth;
+            canvas.height = container.offsetHeight;
+            const ctx = canvas.getContext('2d');
+
+            const captureFrame = (percentage) => {
+                ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+                // Draw right image (full)
+                ctx.drawImage(imageRight, 0, 0, canvas.width, canvas.height);
+
+                // Draw left image (cropped by percentage)
+                const clipWidth = canvas.width * (percentage / 100);
+                ctx.save();
+                ctx.beginPath();
+                ctx.rect(0, 0, clipWidth, canvas.height);
+                ctx.clip();
+                ctx.drawImage(imageLeft, 0, 0, canvas.width, canvas.height);
+                ctx.restore();
+
+                // Draw slider and handle
+                const sliderX = canvas.width * (percentage / 100);
+                ctx.fillStyle = 'rgba(255, 255, 255, 0.8)';
+                ctx.fillRect(sliderX - 1.5, 0, 3, canvas.height);
+
+                // Draw handle (simplified for canvas)
+                ctx.beginPath();
+                ctx.arc(sliderX, canvas.height / 2, 22, 0, Math.PI * 2, false);
+                ctx.fillStyle = '#FDE047';
+                ctx.fill();
+                ctx.strokeStyle = 'rgba(255, 255, 255, 0.8)';
+                ctx.lineWidth = 2;
+                ctx.stroke();
+
+                // Draw watermark
+                if (!watermark.classList.contains('hidden')) {
+                    ctx.font = 'bold 18px Inter, Noto Sans TC, sans-serif';
+                    ctx.fillStyle = '#FDE047';
+                    ctx.shadowColor = 'rgba(0,0,0,0.7)';
+                    ctx.shadowOffsetX = 1;
+                    ctx.shadowOffsetY = 1;
+                    ctx.shadowBlur = 2;
+                    ctx.textAlign = 'right';
+                    ctx.textBaseline = 'bottom';
+                    ctx.fillText('【LFC積木化效果展示】', canvas.width - 16, canvas.height - 16);
+                    ctx.shadowColor = 'transparent'; // Reset shadow
+                }
+
+                return canvas;
+            };
+
+            // Generate frames for GIF
+            const frames = [];
+            for (let i = 0; i <= 100; i += 5) { frames.push(i); }
+            for (let i = 100; i >= 0; i -= 5) { frames.push(i); }
+
+            frames.forEach(percentage => {
+                gif.addFrame(captureFrame(percentage), { delay: 50 });
+            });
+
+            gif.on('finished', (blob) => {
+                const url = URL.createObjectURL(blob);
+                const a = document.createElement('a');
+                a.href = url;
+                a.download = 'image-comparison.gif';
+                document.body.appendChild(a);
+                a.click();
+                document.body.removeChild(a);
+                URL.revokeObjectURL(url);
+                downloadGifBtn.textContent = '生成 GIF';
+                downloadGifBtn.disabled = false;
+                startAutoSlide(); // 重新開始自動滑動
+            });
+
+            gif.on('progress', (p) => {
+                downloadGifBtn.textContent = `生成中... ${Math.round(p * 100)}%`;
+            });
+
+            gif.render();
+        });
+
+        // --- Intersection Observer for Animations ---
+        const observer = new IntersectionObserver((entries) => {
+            entries.forEach(entry => {
+                if (entry.isIntersecting) {
+                    entry.target.classList.add('is-visible');
+                }
+            });
+        }, { threshold: 0.1 });
+
+        document.querySelectorAll('.reveal').forEach(element => {
+            observer.observe(element);
+        });
+
+        // Initial check for image loading
+        imageLeft.onload = () => { imagesLoaded.left = true; showComparison(); };
+        imageRight.onload = () => { imagesLoaded.right = true; showComparison(); };
+
+    </script>
+</body>
+</html>
+
